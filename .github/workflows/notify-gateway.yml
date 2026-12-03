@@ -1,0 +1,45 @@
+# Notify the gateway repo that this fork's main changed, so it rebuilds and deploys.
+#
+# Purpose     : on every push to main, send repository_dispatch (event_type fork-updated) to
+#               NNewnhamTT/mcp-appservice-gateway. Its "Deploy gateway" workflow then builds both forks'
+#               main and deploys (no approval gate; Nickolas chose that 2026-12-03).
+# Parameters  : none. Secret GATEWAY_DISPATCH_TOKEN (repository secret in THIS repo) must exist.
+# Permissions : this workflow's GITHUB_TOKEN has no scopes (permissions: {}). The dispatch uses the
+#               secret: a fine-grained personal access token limited to the gateway repo only, with the
+#               Contents read/write permission (the repository_dispatch endpoint needs write on contents).
+#               Create the token and the secret by hand; never put a token in this file.
+# Test        : Actions > Notify gateway > Run workflow (workflow_dispatch). Check the gateway repo's
+#               Actions tab for a "Deploy gateway" run with event repository_dispatch. NOTE: that run deploys.
+# Rollback    : delete this file (or the secret). The gateway then deploys only on its own push or manual run.
+# UNVERIFIED  : gh api nested field syntax (-f "client_payload[key]=value") and the PAT permission name were
+#               written from memory of the GitHub docs, not tested. A failing step shows the API error.
+name: Notify gateway
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Send fork-updated to the gateway repo
+    runs-on: ubuntu-latest
+    steps:
+      - name: repository_dispatch
+        env:
+          GH_TOKEN: ${{ secrets.GATEWAY_DISPATCH_TOKEN }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Secret GATEWAY_DISPATCH_TOKEN is not set in this repository"
+            exit 1
+          fi
+          gh api --method POST "repos/NNewnhamTT/mcp-appservice-gateway/dispatches" \
+            -f event_type=fork-updated \
+            -f "client_payload[source]=$SOURCE_REPO" \
+            -f "client_payload[sha]=$SOURCE_SHA"
+          echo "Sent fork-updated for $SOURCE_REPO at ${SOURCE_SHA::7}"

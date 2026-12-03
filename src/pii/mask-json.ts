@@ -15,6 +15,9 @@
 
 import { classify, isUrlKey } from "./field-rules.js";
 import { REDACTED_SECRET, SECRET_PATTERNS, isSecretKey } from "./secret-rules.js";
+import { PRESIDIO_ID_ENTITIES, REDACTED_ID, idSpans, isSensitiveIdKey } from "./id-rules.js";
+
+const PRESIDIO_ID_TYPES: ReadonlySet<string> = new Set(PRESIDIO_ID_ENTITIES);
 import { TOKEN_PATTERN, type EntityType, type Tokenizer } from "./tokenizer.js";
 import type { TokenStore } from "./store.js";
 
@@ -51,8 +54,11 @@ const PRESIDIO_TYPES: Record<string, EntityType> = {
 interface Span {
   start: number;
   end: number;
-  /** "SECRET" spans become REDACTED_SECRET, not a token (secret-rules.ts). */
-  type: EntityType | "SECRET";
+  /**
+   * "SECRET" spans become REDACTED_SECRET (secret-rules.ts) and "SENSITIVE_ID"
+   * spans become REDACTED_ID (id-rules.ts). Neither becomes a token.
+   */
+  type: EntityType | "SECRET" | "SENSITIVE_ID";
 }
 
 const PATTERNS: { type: EntityType; re: RegExp }[] = [
@@ -78,6 +84,7 @@ function patternSpans(text: string): Span[] {
       spans.push({ start, end: m.index + m[0].length, type: "SECRET" });
     }
   }
+  for (const s of idSpans(text)) spans.push({ ...s, type: "SENSITIVE_ID" });
   for (const { type, re } of PATTERNS) {
     for (const m of text.matchAll(re)) {
       spans.push({ start: m.index, end: m.index + m[0].length, type });
@@ -122,18 +129,24 @@ export async function maskJson(root: unknown, ctx: PiiContext): Promise<unknown>
     parent: Record<string, unknown> | undefined,
     assign: (v: unknown) => void,
   ): void => {
-    // A key that names a secret (password, recovery key, ...) hides its whole
-    // value, whatever shape it has. Booleans and null carry no secret.
+    // A key that names a secret (password, recovery key, ...) or a financial or
+    // government ID (ssn, taxId, cardNumber, ...) hides its whole value, whatever
+    // shape it has. Booleans and null carry no secret.
     if (
       key !== undefined &&
       node !== null &&
       node !== undefined &&
       typeof node !== "boolean" &&
-      node !== "" &&
-      isSecretKey(key)
+      node !== ""
     ) {
-      assign(REDACTED_SECRET);
-      return;
+      if (isSecretKey(key)) {
+        assign(REDACTED_SECRET);
+        return;
+      }
+      if (isSensitiveIdKey(key)) {
+        assign(REDACTED_ID);
+        return;
+      }
     }
     if (typeof node === "string") {
       if (key === undefined) {
@@ -225,8 +238,13 @@ export async function maskJson(root: unknown, ctx: PiiContext): Promise<unknown>
     const spans = [...p.spans];
     if (p.free && analyzed) {
       for (const s of analyzed[freeIndex++] ?? []) {
+        if (s.score < ctx.scoreThreshold) continue;
+        if (PRESIDIO_ID_TYPES.has(s.entityType)) {
+          spans.push({ start: s.start, end: s.end, type: "SENSITIVE_ID" });
+          continue;
+        }
         const type = PRESIDIO_TYPES[s.entityType];
-        if (type && s.score >= ctx.scoreThreshold) spans.push({ start: s.start, end: s.end, type });
+        if (type) spans.push({ start: s.start, end: s.end, type });
       }
     }
     const kept = resolveOverlaps(spans);
@@ -235,7 +253,11 @@ export async function maskJson(root: unknown, ctx: PiiContext): Promise<unknown>
     for (const s of kept) {
       out +=
         p.text.slice(cursor, s.start) +
-        (s.type === "SECRET" ? REDACTED_SECRET : tokenFor(s.type, p.text.slice(s.start, s.end)));
+        (s.type === "SECRET"
+          ? REDACTED_SECRET
+          : s.type === "SENSITIVE_ID"
+            ? REDACTED_ID
+            : tokenFor(s.type, p.text.slice(s.start, s.end)));
       cursor = s.end;
     }
     p.assign(out + p.text.slice(cursor));
