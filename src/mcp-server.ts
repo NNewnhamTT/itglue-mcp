@@ -1720,9 +1720,8 @@ export function createMcpServer(
         annotations: {
           title: "Update document",
           readOnlyHint: false,
-          destructiveHint: false,
+          destructiveHint: true,
           idempotentHint: true,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -1753,7 +1752,6 @@ export function createMcpServer(
           readOnlyHint: false,
           destructiveHint: true,
           idempotentHint: false,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -1840,7 +1838,6 @@ export function createMcpServer(
           readOnlyHint: false,
           destructiveHint: true,
           idempotentHint: false,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -1868,7 +1865,6 @@ export function createMcpServer(
           readOnlyHint: false,
           destructiveHint: false,
           idempotentHint: false,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -1939,7 +1935,6 @@ export function createMcpServer(
           readOnlyHint: false,
           destructiveHint: true,
           idempotentHint: true,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -1963,7 +1958,6 @@ export function createMcpServer(
           readOnlyHint: false,
           destructiveHint: true,
           idempotentHint: true,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -1987,9 +1981,8 @@ export function createMcpServer(
         annotations: {
           title: "Archive configuration (reversible)",
           readOnlyHint: false,
-          destructiveHint: false,
+          destructiveHint: true,
           idempotentHint: true,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",
@@ -2013,9 +2006,8 @@ export function createMcpServer(
         annotations: {
           title: "Unarchive configuration (reversible)",
           readOnlyHint: false,
-          destructiveHint: false,
+          destructiveHint: true,
           idempotentHint: true,
-          openWorldHint: true,
         },
         inputSchema: {
           type: "object",

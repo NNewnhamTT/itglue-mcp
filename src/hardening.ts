@@ -37,6 +37,7 @@ import { piiCallTool, stripCardMeta } from "./pii/wrap-server.js";
 import { addShapingParams, shapeCallTool } from "./shaping.js";
 import type { PiiContext } from "./pii/mask-json.js";
 import { invalidPathArgument } from "./path-safety.js";
+import { annotateTool } from "./tool-annotations.js";
 
 export type CallToolHandler = (
   request: CallToolRequest,
@@ -126,7 +127,7 @@ export function hardenServer(server: Server, options: HardeningOptions = {}): vo
     if (schema === ListToolsRequestSchema) {
       return original(schema, async (request, extra) => {
         const result = (await handler(request, extra)) as { tools: ToolDef[] };
-        let tools = result.tools.filter((t) => !REMOVED_TOOLS.has(t.name)).map(addShapingParams);
+        let tools = result.tools.filter((t) => !REMOVED_TOOLS.has(t.name)).map(addShapingParams).map(annotateTool);
         if (options.pii) tools = tools.map(stripCardMeta);
         return { ...result, tools };
       });
