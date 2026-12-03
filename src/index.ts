@@ -236,6 +236,7 @@ export async function startHttpTransport(): Promise<HttpServer> {
     console.error(
       `[auth] Entra ID OAuth enabled — tenant: ${entraConfig.tenantId}, required role: ${entraConfig.requiredRole}`,
     );
+    console.error(`[auth] Entra app registrations: ${entraConfig.mode}`);
     if (entraConfig.bearerToken) {
       console.error("[auth] Static bearer token fallback enabled (CLI/Desktop)");
     }

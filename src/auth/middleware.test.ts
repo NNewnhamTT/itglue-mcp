@@ -28,6 +28,8 @@ const config: EntraConfig = {
   tenantId: "test-tenant-id",
   clientId: "test-client-id",
   audience: "api://test-client-id",
+  apiAppId: "test-client-id",
+  mode: "single",
   extraAudiences: [],
   requiredRole: "ITGM.Access",
   serverUrl: "https://mcp.example.com",

@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type RemoteJWKSetOptions } from "jose";
 import { AuthError, type EntraConfig, type EntraIdentity } from "./types.js";
 import { ENTRA_ROLE_ADMIN, ENTRA_ROLE_WRITE } from "../guard/identity.js";
+import { resolveAppRegistrations, resourceAppId } from "./resource.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -23,10 +24,14 @@ export function getEntraConfig(): EntraConfig {
     .map((a) => a.trim())
     .filter(Boolean);
 
+  const { apiAppId, mode } = resolveAppRegistrations(audience, clientId);
+
   return {
     tenantId,
     clientId,
     audience,
+    apiAppId,
+    mode,
     extraAudiences,
     requiredRole: process.env.AZURE_REQUIRED_ROLE ?? "ITGM.Access",
     serverUrl: serverUrl.replace(/\/$/, ""),
@@ -64,21 +69,31 @@ interface EntraJwtPayload extends JWTPayload {
   oid?: string;
 }
 
+/**
+ * The audiences a token may carry, in the order they are tried.
+ *
+ * Single mode (one registration is client and API): audience, client id,
+ * api://<client id>, extras. Unchanged from the pre-split code.
+ * Split mode: audience, API app id, api://<API app id>, extras. The client
+ * app id is NOT accepted, so a token issued to the client app for some other
+ * resource cannot be replayed here.
+ *
+ * AZURE_EXTRA_AUDIENCES supports additional formats such as the Teams
+ * federated connector audience (api://auth-{uuid}/{clientId}).
+ */
+export function buildAudiences(config: EntraConfig): string[] {
+  const appId = resourceAppId(config);
+  return [config.audience, appId, `api://${appId}`, ...config.extraAudiences].filter(
+    (a, i, arr) => arr.indexOf(a) === i, // deduplicate
+  );
+}
+
 export async function validateToken(
   token: string,
   config: EntraConfig,
   jwks: JwksClient,
 ): Promise<EntraIdentity> {
-  // Try multiple audiences — Azure AD may issue tokens with api://clientId or
-  // just clientId depending on app registration configuration.
-  // AZURE_EXTRA_AUDIENCES supports additional formats such as the Teams
-  // federated connector audience (api://auth-{uuid}/{clientId}).
-  const audiencesToTry = [
-    config.audience,
-    config.clientId,
-    `api://${config.clientId}`,
-    ...config.extraAudiences,
-  ].filter((a, i, arr) => arr.indexOf(a) === i); // deduplicate
+  const audiencesToTry = buildAudiences(config);
 
   let lastError: unknown;
 

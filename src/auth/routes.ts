@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EntraConfig } from "./types.js";
 import { parseRequestTarget } from "../request-target.js";
+import { resourceAppId } from "./resource.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -33,15 +34,24 @@ export function safeGrantType(value: string | null): string {
 }
 
 /**
- * The scope sent to Entra. The MCP server and its OAuth client are one app
- * registration, so Entra treats a token request as "a token for itself". Entra
- * accepts that only when the resource is written as the GUID app id: the
- * api://<clientId> form fails with AADSTS90009. A v2 token carries the client
- * id as `aud` either way, and validateToken accepts it.
+ * The scope sent to Entra. The resource is always written as the GUID app id.
+ *
+ * Single mode: the MCP server and its OAuth client are one app registration,
+ * so Entra treats a token request as "a token for itself". Entra accepts that
+ * only when the resource is the GUID app id: the api://<clientId> form fails
+ * with AADSTS90009. A v2 token carries the client id as `aud` either way, and
+ * validateToken accepts it.
+ *
+ * Split mode: the OAuth client (clientId) and the API (apiAppId) are separate
+ * registrations. The scope names the API app, so the token's `aud` is the API
+ * app id. The GUID form is kept for consistency with single mode.
  */
 export function entraScope(config: EntraConfig): string {
-  return `${config.clientId}/access_as_user openid profile email offline_access`;
+  return `${resourceAppId(config)}/access_as_user openid profile email offline_access`;
 }
+
+/** Grants the token proxy forwards to Entra. Every other grant is refused. */
+const ALLOWED_GRANT_TYPES = new Set(["authorization_code", "refresh_token"]);
 
 const MAX_BODY_BYTES = 65_536; // 64 KB — sufficient for any OAuth request body
 
@@ -77,7 +87,7 @@ export function handleProtectedResource(
     resource: `${config.serverUrl}/mcp`,
     authorization_servers: [config.serverUrl],
     bearer_methods_supported: ["header"],
-    scopes_supported: [`api://${config.clientId}/access_as_user`],
+    scopes_supported: [`api://${resourceAppId(config)}/access_as_user`],
   });
 }
 
@@ -103,7 +113,7 @@ export function handleAuthServerMetadata(
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     scopes_supported: [
-      `api://${config.clientId}/access_as_user`,
+      `api://${resourceAppId(config)}/access_as_user`,
       "openid",
       "profile",
       "email",
@@ -117,7 +127,9 @@ export function handleAuthServerMetadata(
 // POST /register
 //
 // Azure AD doesn't support open DCR. We return the pre-registered client_id
-// and echo back the client's requested redirect_uris so any MCP client
+// (AZURE_CLIENT_ID) in both modes: in single mode that registration is also
+// the API; in split mode it is the separate public-client app, never the API
+// app. We echo back the client's requested redirect_uris so any MCP client
 // (Claude.ai, VS Code / GitHub Copilot, Copilot Studio, Foundry agents, etc.)
 // can proceed with the OAuth flow. Azure AD enforces redirect_uri allowlist at
 // the /authorize step — these are not validated here.
@@ -218,6 +230,21 @@ export async function handleToken(
 ): Promise<void> {
   const body = await readBody(req);
   const params = new URLSearchParams(body);
+
+  // Only the two grants this proxy advertises are forwarded. Refusing the rest
+  // here, before Entra is contacted, closes password, client-credentials and
+  // device-code grants through this endpoint.
+  const grantType = params.get("grant_type");
+  if (grantType === null || !ALLOWED_GRANT_TYPES.has(grantType)) {
+    console.error(
+      JSON.stringify({
+        event: "token_grant_rejected",
+        grant: safeGrantType(grantType),
+      }),
+    );
+    sendJson(res, 400, { error: "unsupported_grant_type" });
+    return;
+  }
 
   // Override client_id; drop resource (Azure AD v2 uses scope, not resource —
   // sending both causes AADSTS9010010 when they don't match)
